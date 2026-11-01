@@ -1,0 +1,31 @@
+# X Quick Block
+
+Chrome doplnok na rýchlejšie blokovanie účtov na X (Twitter).
+
+## Funkcie
+
+- **Blokovanie jedným klikom:** červené tlačidlo 🚫 pri každom tweete a na profile. Netreba prechádzať menu `⋯` ani potvrdzovací dialóg.
+- **Klávesová skratka `B`:** zablokuje autora tweetu pod kurzorom.
+- **Späť:** po zablokovaní sa na pár sekúnd zobrazí hláška s možnosťou odblokovať.
+- **Ochrana pred omylom:** pri účte, ktorý sleduješ, si doplnok najprv vypýta potvrdenie.
+- **Označenie podozrivých účtov:**
+  - Oranžový odznak ⚠ znamená niekoľko podozrivých znakov naraz: chýba profilová fotka, účet je mladý, má málo followerov alebo extrémne veľa postov denne či nepomer sledovaných k followerom.
+  - Červený odznak ⚠ dostanú účty s handlom končiacim 6+ číslicami (`Meno12345678`), ktorý X generuje automaticky.
+  - Po prejdení myšou sa ukážu dôvody. Na profile sú vypísané pod menom.
+
+## Inštalácia
+
+1. Stiahni repo (`git clone` alebo ZIP).
+2. Otvor `chrome://extensions` a zapni **Developer mode**.
+3. **Load unpacked** a vyber priečinok repa.
+4. Obnov x.com.
+
+## Ako to funguje
+
+Doplnok nevolá žiadne API X a nepotrebuje žiadne oprávnenia. Blokovanie prejde rovnaký postup ako pri klikaní rukou (menu → Zablokovať → potvrdiť) s dočasne skrytým menu, takže platia bežné limity X. Údaje o účte (vek, followeri, počet postov) číta `page.js` z dát, s ktorými pracuje stránka X, a nikam ich neposiela.
+
+Keď X zmení štruktúru stránky, môže sa niečo pokaziť. Ak sa tak stane, založ issue.
+
+## Licencia
+
+MIT

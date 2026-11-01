@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "X Quick Block",
+  "version": "0.2.0",
+  "description": "Blokovanie účtov na X/Twitteri jedným klikom alebo klávesou B, s možnosťou vrátenia a označením podozrivých účtov.",
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*"],
+      "js": ["page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

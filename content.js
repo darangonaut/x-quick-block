@@ -1,8 +1,13 @@
 (() => {
   'use strict';
 
-  const TWEET = 'article[data-testid="tweet"]';
+  // X v 12/2026 prešiel na nový frontend bez data-testid → tweety a tlačidlá hľadáme podľa štruktúry
+  // a aria-label. Staré data-testid selektory zostávajú ako prvá voľba pre starý frontend.
   const HANDLE_RE = /^\/([A-Za-z0-9_]{1,15})$/;
+  const STATUS_RE = /^\/([A-Za-z0-9_]{1,15})\/status\/\d+\/?$/;
+  const MORE_RE = /^(more|víc|viac|více|další|ďalšie|mehr|más|plus|altro|więcej)$/i;
+  const PROFILE_RE = /^(profil|profile|perfil|profilo)$/i;
+  const FOLLOWING_RE = /(unfollow|following|sleduji|sledujete|sleduješ|sledované|sledovaný|přestat sledovat|prestať sledovať|entfolgen|dejar de seguir)/i;
   // Fallback, keď X zmení data-testid — text položky menu v rôznych jazykoch.
   // Lookahead namiesto \b — v JS regexe je „ť“ ne-slovný znak, takže \b za ním nesedí.
   const END = '(?=\\s|$)';
@@ -37,28 +42,71 @@
     });
   }
 
+  let me = null;
   function myHandle() {
-    const href = document.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute('href') || '';
-    return href.match(HANDLE_RE)?.[1]?.toLowerCase() ?? null;
+    if (me) return me;
+    const links = [
+      document.querySelector('[data-testid="AppTabBar_Profile_Link"]'),
+      ...[...document.querySelectorAll('nav a[aria-label], header a[aria-label]')]
+        .filter((a) => PROFILE_RE.test(a.getAttribute('aria-label').trim())),
+    ];
+    for (const a of links) {
+      const m = a?.getAttribute('href')?.match(HANDLE_RE);
+      if (m) return (me = m[1].toLowerCase());
+    }
+    return null;
+  }
+
+  // Prvky patriace priamo tomuto tweetu (nie vnoreným article, napr. odpovediam vo vlákne).
+  function own(tweet, selector) {
+    return [...tweet.querySelectorAll(selector)].filter((el) => el.closest('article') === tweet);
   }
 
   function getHandle(tweet) {
     const box = tweet.querySelector('[data-testid="User-Name"]');
-    if (!box) return null;
-    for (const a of box.querySelectorAll('a[href]')) {
-      const m = a.getAttribute('href').match(HANDLE_RE);
+    if (box) {
+      for (const a of box.querySelectorAll('a[href]')) {
+        const m = a.getAttribute('href').match(HANDLE_RE);
+        if (m) return m[1];
+      }
+    }
+    // Nový frontend: autor = handle z prvého permalinku (čas tweetu). Odolné voči hlavičke „X repostol“.
+    for (const a of own(tweet, 'a[href*="/status/"]')) {
+      const m = a.getAttribute('href').match(STATUS_RE);
       if (m) return m[1];
     }
     return null;
   }
 
+  function findCaret(tweet) {
+    const legacy = tweet.querySelector('[data-testid="caret"]');
+    if (legacy) return legacy;
+    const triggers = own(tweet, 'button[aria-haspopup="menu"]')
+      .filter((b) => !b.closest('[role="group"]') && !b.hasAttribute('data-engagement-action'));
+    return triggers.find((b) => MORE_RE.test((b.getAttribute('aria-label') || '').trim())) || null;
+  }
+
+  const isTweet = (el) => el.matches('article') && Boolean(findCaret(el) && getHandle(el));
+  const allTweets = () => [...document.querySelectorAll('article')].filter(isTweet);
+
   function findMenuItem(action) {
-    const menu = document.querySelector('#layers [role="menu"]');
+    const menus = document.querySelectorAll('#layers [role="menu"], [role="menu"]');
+    const menu = menus[menus.length - 1];
     if (!menu) return null;
     const byId = menu.querySelector(`[data-testid="${action}"]`);
     if (byId) return byId;
     return [...menu.querySelectorAll('[role="menuitem"]')]
       .find((el) => TEXT_RE[action].test(el.textContent.trim())) || null;
+  }
+
+  function findConfirm(action) {
+    const legacy = document.querySelector('[data-testid="confirmationSheetConfirm"]');
+    if (legacy) return legacy;
+    for (const dlg of document.querySelectorAll('[role="alertdialog"], [role="dialog"]')) {
+      const btn = [...dlg.querySelectorAll('button')].find((b) => TEXT_RE[action].test(b.textContent.trim()));
+      if (btn) return btn;
+    }
+    return null;
   }
 
   function closeMenus() {
@@ -87,14 +135,14 @@
         throw FOLLOWING;
       }
       item.click();
-      const confirm = await waitFor(() => document.querySelector('[data-testid="confirmationSheetConfirm"]'));
+      const confirm = await waitFor(() => findConfirm(action));
       if (!confirm) {
         closeMenus();
         throw new Error('Nezobrazil sa potvrdzovací dialóg.');
       }
       confirm.click();
       // Počkaj, kým dialóg zmizne, aby neprebliklo.
-      await waitFor(() => !document.querySelector('[data-testid="confirmationSheetConfirm"]'), 1500);
+      await waitFor(() => !confirm.isConnected || !confirm.offsetParent, 1500);
     } finally {
       await sleep(120);
       document.documentElement.classList.remove('xqb-hide-menus');
@@ -103,7 +151,7 @@
 
   function cellsOf(handle) {
     const h = handle.toLowerCase();
-    return [...document.querySelectorAll(TWEET)]
+    return allTweets()
       .filter((t) => getHandle(t)?.toLowerCase() === h)
       .map((t) => t.closest('[data-testid="cellInnerDiv"]') || t);
   }
@@ -128,7 +176,7 @@
 
     // Rýchla cesta: vieme to z dát stránky alebo z tlačidla „Sledované“ na profile, bez otvorenia menu.
     if (!force && (userCache.get(handle.toLowerCase())?.you_follow
-        || (findCaret === profileCaret && document.querySelector('[data-testid="primaryColumn"] [data-testid$="-unfollow"]')))) {
+        || (findCaret === profileCaret && profileFollowing()))) {
       return askFollow();
     }
 
@@ -166,9 +214,9 @@
   // Menu tweetu; ak tweet zmizol z DOM (virtualizovaný timeline), hľadá iný tweet toho istého autora.
   function tweetCaretFinder(tweet, handle) {
     return () => {
-      if (tweet.isConnected) return tweet.querySelector('[data-testid="caret"]');
-      const cell = cellsOf(handle)[0];
-      return cell?.querySelector('[data-testid="caret"]') || null;
+      if (tweet.isConnected) return findCaret(tweet);
+      const other = allTweets().find((t) => getHandle(t)?.toLowerCase() === handle.toLowerCase());
+      return other ? findCaret(other) : null;
     };
   }
 
@@ -230,7 +278,36 @@
     return /^[A-Za-z0-9_]{1,15}$/.test(seg) && !RESERVED.has(seg.toLowerCase()) ? seg : null;
   }
 
-  const profileCaret = () => document.querySelector('[data-testid="userActions"]');
+  const mainColumn = () => document.querySelector('[data-testid="primaryColumn"]') || document.querySelector('main') || document.body;
+
+  // Tlačidlo Sledovať/Sledované v hlavičke profilu — v novom fronte má aria-label s @handle.
+  function profileFollowButton() {
+    const handle = profileHandle();
+    if (!handle) return null;
+    const needle = '@' + handle.toLowerCase();
+    return [...mainColumn().querySelectorAll('button[aria-label]')]
+      .find((b) => !b.closest('article') && !b.closest('[role="menu"]') && b.getAttribute('aria-label').toLowerCase().includes(needle)) || null;
+  }
+
+  function profileCaret() {
+    const legacy = document.querySelector('[data-testid="userActions"]');
+    if (legacy) return legacy;
+    // ⋯ menu je v tom istom riadku ako tlačidlo Sledovať.
+    let box = profileFollowButton();
+    for (let i = 0; box && i < 4; i++) {
+      box = box.parentElement;
+      const trigger = [...(box?.querySelectorAll('button[aria-haspopup="menu"]') || [])]
+        .find((b) => !b.closest('article'));
+      if (trigger) return trigger;
+    }
+    return null;
+  }
+
+  function profileFollowing() {
+    if (document.querySelector('[data-testid="primaryColumn"] [data-testid$="-unfollow"]')) return true;
+    const label = profileFollowButton()?.getAttribute('aria-label') || '';
+    return FOLLOWING_RE.test(label);
+  }
 
   function decorateProfile() {
     const actions = profileCaret();
@@ -257,11 +334,11 @@
     const user = inspect(actions, handle);
     if (!user && profileState.tries < 20) return;
     profileState.done = true;
-    const reasons = assess(handle, user, document.querySelector('[data-testid="primaryColumn"] a[href$="/photo"] img')?.src);
+    const reasons = assess(handle, user, mainColumn().querySelector('a[href$="/photo"] img')?.src);
     if (reasons) {
       const badge = makeBadge(reasons, true);
       badge.id = 'xqb-profile-badge';
-      const nameBox = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
+      const nameBox = mainColumn().querySelector('[data-testid="UserName"]');
       if (nameBox) nameBox.appendChild(badge);
       else btn.insertAdjacentElement('beforebegin', badge);
     }
@@ -310,13 +387,16 @@
   }
 
   function decorate(tweet) {
-    if (tweet.dataset.xqb) return;
-    const caret = tweet.querySelector('[data-testid="caret"]');
+    if (tweet.dataset.xqb === 'me') return;
+    // X môže časť tweetu prerenderovať a naše tlačidlo zahodiť → vtedy ho pridáme znova.
+    if (tweet.dataset.xqb && own(tweet, '.xqb-btn').length) return;
+    const caret = findCaret(tweet);
     const handle = getHandle(tweet);
     if (!caret || !handle) return; // ešte sa nedorenderoval, skúsime pri ďalšej mutácii
-    tweet.dataset.xqb = '1';
+    own(tweet, '.xqb-sus').forEach((el) => el.remove());
 
-    if (handle.toLowerCase() === myHandle()) return;
+    if (handle.toLowerCase() === myHandle()) { tweet.dataset.xqb = 'me'; return; }
+    tweet.dataset.xqb = '1';
 
     const btn = makeButton(() => block(handle, tweetCaretFinder(tweet, handle)));
     btn.title = `Zablokovať @${handle} (B)`;
@@ -324,7 +404,8 @@
     caret.insertAdjacentElement('beforebegin', btn);
 
     const user = userCache.get(handle.toLowerCase()) || inspect(tweet, handle);
-    const reasons = assess(handle, user, tweet.querySelector('[data-testid="Tweet-User-Avatar"] img')?.src);
+    const avatar = tweet.querySelector('[data-testid="Tweet-User-Avatar"] img') || own(tweet, 'img[src*="profile_images"]')[0];
+    const reasons = assess(handle, user, avatar?.src);
     if (reasons) btn.insertAdjacentElement('beforebegin', makeBadge(reasons, false));
 
     if (blocked.has(handle.toLowerCase())) {
@@ -333,7 +414,7 @@
   }
 
   function scan(root = document) {
-    root.querySelectorAll(TWEET).forEach(decorate);
+    root.querySelectorAll('article').forEach(decorate);
     decorateProfile();
   }
 
@@ -347,7 +428,7 @@
 
   // --- klávesová skratka B nad tweetom pod kurzorom ---
   document.addEventListener('mouseover', (e) => {
-    hoveredTweet = e.target.closest?.(TWEET) || hoveredTweet;
+    hoveredTweet = e.target.closest?.('article') || hoveredTweet;
   }, { passive: true });
   document.addEventListener('mouseleave', () => { hoveredTweet = null; });
 

@@ -35,7 +35,10 @@
 .xqb-btn[disabled] { opacity: .4; cursor: progress; }
 
 /* Kým prebieha automatizácia, X menu a potvrdzovací dialóg sú neviditeľné. */
-html.xqb-hide-menus #layers { opacity: 0 !important; }
+html.xqb-hide-menus #layers,
+html.xqb-hide-menus [role="menu"],
+html.xqb-hide-menus [role="dialog"],
+html.xqb-hide-menus [role="alertdialog"] { opacity: 0 !important; }
 
 .xqb-blocked { opacity: .3; transition: opacity .2s; }
 .xqb-blocked:hover { opacity: .6; }

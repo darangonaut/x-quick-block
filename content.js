@@ -98,14 +98,79 @@
       .find((el) => TEXT_RE[action].test(el.textContent.trim())) || null;
   }
 
+  // Kde môže byť potvrdzovacie okno. Nový frontend X nemusí dávať role=dialog, preto aj aria-modal a #layers.
+  const DIALOG_SEL = '[role="alertdialog"], [role="dialog"], [aria-modal="true"]';
+
   function findConfirm(action) {
     const legacy = document.querySelector('[data-testid="confirmationSheetConfirm"]');
     if (legacy) return legacy;
-    for (const dlg of document.querySelectorAll('[role="alertdialog"], [role="dialog"]')) {
-      const btn = [...dlg.querySelectorAll('button')].find((b) => TEXT_RE[action].test(b.textContent.trim()));
+    const matches = (b) => TEXT_RE[action].test(b.textContent.trim())
+      || TEXT_RE[action].test((b.getAttribute('aria-label') || '').trim());
+    for (const scope of document.querySelectorAll(`${DIALOG_SEL}, #layers`)) {
+      const btn = [...scope.querySelectorAll('button, [role="button"]')]
+        // Nie položka menu, z ktorej sme prišli, a nie naše vlastné 🚫 tlačidlá (napr. v okne s fotkou).
+        .filter((b) => !b.closest('[role="menu"]') && !b.closest('.xqb-btn, .xqb-toast-wrap'))
+        .find(matches);
       if (btn) return btn;
     }
     return null;
+  }
+
+  // Čo je práve otvorené ako okno, keď sa potvrdenie nenašlo. Len štruktúra a popisy tlačidiel,
+  // aby sa podľa toho dal opraviť findConfirm. Používateľ si to skopíruje tlačidlom v hlásení.
+  function dialogSnapshot(action) {
+    const short = (t, n = 80) => (t || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const describe = (el) => ({
+      tag: el.tagName.toLowerCase(),
+      role: el.getAttribute('role'),
+      modal: el.getAttribute('aria-modal'),
+      testid: el.getAttribute('data-testid'),
+      text: short(el.textContent, 160),
+      buttons: [...el.querySelectorAll('button, [role="button"], [role="menuitem"]')].slice(0, 12).map((b) => ({
+        tag: b.tagName.toLowerCase(), role: b.getAttribute('role'), label: short(b.getAttribute('aria-label')), text: short(b.textContent),
+      })),
+    });
+    const layers = document.querySelector('#layers');
+    return JSON.stringify({
+      ext: typeof chrome !== 'undefined' ? chrome.runtime?.getManifest?.().version : null,
+      action,
+      url: location.pathname.split('/').slice(0, 2).join('/'),
+      dialogs: [...document.querySelectorAll(DIALOG_SEL)].slice(0, 4).map(describe),
+      layers: layers ? [...layers.children].slice(0, 4).map(describe) : null,
+    });
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    toast('Diagnostika je v schránke.');
+  }
+
+  class NoConfirm extends Error {
+    constructor(action, snapshot) {
+      super(action === 'block'
+        ? 'X neukázal potvrdenie a účet zostal nezablokovaný.'
+        : 'X neukázal potvrdenie a účet zostal zablokovaný.');
+      this.snapshot = snapshot;
+    }
+  }
+
+  // Po akcii bez potvrdenia: otvorí menu znova a pozrie, či už ponúka opačnú položku.
+  async function actionTookEffect(caret, action) {
+    if (!caret?.isConnected) return false;
+    await sleep(300);
+    caret.click();
+    const opposite = await waitFor(() => findMenuItem(action === 'block' ? 'unblock' : 'block'), 1500);
+    closeMenus();
+    await sleep(100);
+    return Boolean(opposite);
   }
 
   function closeMenus() {
@@ -154,13 +219,16 @@
         throw FOLLOWING;
       }
       item.click();
-      const confirm = await waitFor(() => findConfirm(action));
+      const confirm = await waitFor(() => findConfirm(action), 1200);
       if (!confirm) {
+        // Nový frontend X môže blokovať hneď, bez potvrdenia. Overíme to v menu.
+        const snapshot = dialogSnapshot(action);
         closeMenus();
-        throw new Error('Nezobrazil sa potvrdzovací dialóg.');
+        if (await actionTookEffect(caret, action)) return;
+        throw new NoConfirm(action, snapshot);
       }
       // Overenie tesne pred potvrdením — handle čítame znova z menu tweetu aj z textu dialógu.
-      const dialog = confirm.closest('[role="alertdialog"], [role="dialog"]');
+      const dialog = confirm.closest(DIALOG_SEL);
       if (!verifyTarget(handle, caret, item.isConnected ? item.textContent : '', dialog?.textContent)) {
         closeMenus();
         throw mismatch(handle);
@@ -213,7 +281,9 @@
       toast(`@${handle} zablokovaný`, { timeout: 6000, actions: [{ label: 'Späť', fn: () => unblock(handle, findCaret) }] });
     } catch (e) {
       if (e === FOLLOWING) askFollow();
-      else toast(e.message, { kind: 'error' });
+      else if (e instanceof NoConfirm) {
+        toast(e.message, { kind: 'error', timeout: 15000, actions: [{ label: 'Kopírovať diagnostiku', fn: () => copyText(e.snapshot) }] });
+      } else toast(e.message, { kind: 'error' });
     } finally {
       busy = false;
     }
@@ -230,7 +300,8 @@
       setBlockedLook(handle, false);
       toast(`@${handle} odblokovaný`);
     } catch (e) {
-      toast(e.message, { kind: 'error' });
+      const actions = e instanceof NoConfirm ? [{ label: 'Kopírovať diagnostiku', fn: () => copyText(e.snapshot) }] : [];
+      toast(e.message, { kind: 'error', timeout: actions.length ? 15000 : 3500, actions });
     } finally {
       busy = false;
     }

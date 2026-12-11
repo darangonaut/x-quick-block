@@ -3,9 +3,9 @@
 
   // X v 12/2026 prešiel na nový frontend bez data-testid → tweety a tlačidlá hľadáme podľa štruktúry
   // a aria-label. Staré data-testid selektory zostávajú ako prvá voľba pre starý frontend.
-  const HANDLE_RE = /^\/([A-Za-z0-9_]{1,15})$/;
-  const STATUS_RE = /^\/([A-Za-z0-9_]{1,15})\/status\/\d+\/?$/;
-  const MORE_RE = /^(more|víc|viac|více|další|ďalšie|mehr|más|plus|altro|więcej)$/i;
+  const {
+    handleFromProfileHref, handleFromStatusHref, handleInText, sameHandle, targetMatches, pickMoreTrigger, assess,
+  } = globalThis.XQB;
   const PROFILE_RE = /^(profil|profile|perfil|profilo)$/i;
   const FOLLOWING_RE = /(unfollow|following|sleduji|sledujete|sleduješ|sledované|sledovaný|přestat sledovat|prestať sledovať|entfolgen|dejar de seguir)/i;
   // Fallback, keď X zmení data-testid — text položky menu v rôznych jazykoch.
@@ -17,7 +17,6 @@
     unfollow: new RegExp(`^(unfollow|prestať sledovať|přestat sledovat|zrušit sledování|nicht mehr folgen|entfolgen|dejar de seguir|ne plus suivre|smetti di seguire|przestań obserwować)${END}`, 'i'),
   };
   const FOLLOWING = Symbol('following');
-  const DAY = 864e5;
   const ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">' +
     '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>';
@@ -51,8 +50,8 @@
         .filter((a) => PROFILE_RE.test(a.getAttribute('aria-label').trim())),
     ];
     for (const a of links) {
-      const m = a?.getAttribute('href')?.match(HANDLE_RE);
-      if (m) return (me = m[1].toLowerCase());
+      const h = handleFromProfileHref(a?.getAttribute('href'));
+      if (h) return (me = h.toLowerCase());
     }
     return null;
   }
@@ -66,14 +65,14 @@
     const box = tweet.querySelector('[data-testid="User-Name"]');
     if (box) {
       for (const a of box.querySelectorAll('a[href]')) {
-        const m = a.getAttribute('href').match(HANDLE_RE);
-        if (m) return m[1];
+        const h = handleFromProfileHref(a.getAttribute('href'));
+        if (h) return h;
       }
     }
     // Nový frontend: autor = handle z prvého permalinku (čas tweetu). Odolné voči hlavičke „X repostol“.
     for (const a of own(tweet, 'a[href*="/status/"]')) {
-      const m = a.getAttribute('href').match(STATUS_RE);
-      if (m) return m[1];
+      const h = handleFromStatusHref(a.getAttribute('href'));
+      if (h) return h;
     }
     return null;
   }
@@ -83,7 +82,7 @@
     if (legacy) return legacy;
     const triggers = own(tweet, 'button[aria-haspopup="menu"]')
       .filter((b) => !b.closest('[role="group"]') && !b.hasAttribute('data-engagement-action'));
-    return triggers.find((b) => MORE_RE.test((b.getAttribute('aria-label') || '').trim())) || null;
+    return pickMoreTrigger(triggers, (b) => b.getAttribute('aria-label'));
   }
 
   const isTweet = (el) => el.matches('article') && Boolean(findCaret(el) && getHandle(el));
@@ -116,8 +115,24 @@
     }
   }
 
+  // Komu patrí ⋯ menu: autor tweetu, v ktorom je, alebo profil, na ktorom sme.
+  function caretOwner(caret) {
+    if (!caret?.isConnected) return null;
+    const tweet = caret.closest('article');
+    return tweet ? getHandle(tweet) : profileHandle();
+  }
+
+  // Ochrana pred recyklovaným DOM: X virtualizuje timeline a ten istý uzol môže medzitým
+  // zobrazovať iný tweet. Pred akciou overíme, že menu aj dialóg patria očakávanému účtu.
+  // Vráti false pri nezhode alebo keď sa účet nedá overiť vôbec.
+  function verifyTarget(handle, caret, ...texts) {
+    return targetMatches(handle, [caretOwner(caret), ...texts.map(handleInText)]);
+  }
+
+  const mismatch = (handle) => new Error(`Menu nepatrí @${handle} (stránka sa medzitým zmenila) — nič som neurobil.`);
+
   // Prejde natívny flow X: ⋯ menu → Block/Unblock → potvrdenie. Menu je počas toho skryté cez CSS.
-  async function runMenuAction(caret, action, { guardFollow = false } = {}) {
+  async function runMenuAction(caret, action, { handle, guardFollow = false } = {}) {
     if (!caret || !caret.isConnected) throw new Error('Nenašiel som menu.');
 
     document.documentElement.classList.add('xqb-hide-menus');
@@ -130,6 +145,10 @@
           ? 'V menu chýba „Zablokovať“ (už zablokovaný alebo vlastný tweet?).'
           : 'V menu chýba „Odblokovať“.');
       }
+      if (!verifyTarget(handle, caret, item.textContent)) {
+        closeMenus();
+        throw mismatch(handle);
+      }
       if (guardFollow && findMenuItem('unfollow')) {
         closeMenus();
         throw FOLLOWING;
@@ -139,6 +158,12 @@
       if (!confirm) {
         closeMenus();
         throw new Error('Nezobrazil sa potvrdzovací dialóg.');
+      }
+      // Overenie tesne pred potvrdením — handle čítame znova z menu tweetu aj z textu dialógu.
+      const dialog = confirm.closest('[role="alertdialog"], [role="dialog"]');
+      if (!verifyTarget(handle, caret, item.isConnected ? item.textContent : '', dialog?.textContent)) {
+        closeMenus();
+        throw mismatch(handle);
       }
       confirm.click();
       // Počkaj, kým dialóg zmizne, aby neprebliklo.
@@ -182,7 +207,7 @@
 
     busy = true;
     try {
-      await runMenuAction(findCaret(), 'block', { guardFollow: !force });
+      await runMenuAction(findCaret(), 'block', { handle, guardFollow: !force });
       blocked.add(handle.toLowerCase());
       setBlockedLook(handle, true);
       toast(`@${handle} zablokovaný`, { timeout: 6000, actions: [{ label: 'Späť', fn: () => unblock(handle, findCaret) }] });
@@ -200,7 +225,7 @@
     try {
       const caret = findCaret();
       if (!caret) throw new Error(`@${handle} už nie je na stránke — odblokuj cez profil.`);
-      await runMenuAction(caret, 'unblock');
+      await runMenuAction(caret, 'unblock', { handle });
       blocked.delete(handle.toLowerCase());
       setBlockedLook(handle, false);
       toast(`@${handle} odblokovaný`);
@@ -214,8 +239,9 @@
   // Menu tweetu; ak tweet zmizol z DOM (virtualizovaný timeline), hľadá iný tweet toho istého autora.
   function tweetCaretFinder(tweet, handle) {
     return () => {
-      if (tweet.isConnected) return findCaret(tweet);
-      const other = allTweets().find((t) => getHandle(t)?.toLowerCase() === handle.toLowerCase());
+      // Uzol mohol byť recyklovaný pre iný tweet → použiť ho len ak stále patrí tomu istému autorovi.
+      if (tweet.isConnected && sameHandle(getHandle(tweet), handle)) return findCaret(tweet);
+      const other = allTweets().find((t) => sameHandle(getHandle(t), handle));
       return other ? findCaret(other) : null;
     };
   }
@@ -230,35 +256,6 @@
     try { user = JSON.parse(el.dataset.xqbUser || 'null'); } catch { /* ignore */ }
     if (user) userCache.set(handle.toLowerCase(), user);
     return user;
-  }
-
-  // Body: silný signál 2, slabý 1. Odznak sa ukáže od 2 bodov.
-  function assess(handle, user, avatarSrc) {
-    if (user?.you_follow) return null;
-    const reasons = [];
-    let score = 0;
-    const add = (pts, text) => { score += pts; reasons.push(text); };
-
-    if (user ? user.default_avatar : /default_profile_images/.test(avatarSrc || '')) add(2, 'bez profilovej fotky');
-    if (/\d{6,}$/.test(handle)) add(2, 'automaticky generovaný handle');
-    if (user) {
-      const created = Date.parse(user.created_at);
-      if (!Number.isNaN(created)) {
-        const days = Math.max(1, Math.round((Date.now() - created) / DAY));
-        if (days < 30) add(2, `účet starý ${days} d`);
-        else if (days < 90) add(1, `účet starý ${days} d`);
-        const perDay = (user.statuses || 0) / days;
-        if (perDay > 150) add(2, `${Math.round(perDay)} postov denne`);
-      }
-      if (user.followers < 10) add(1, `${user.followers} followerov`);
-      if (user.following_count > 200 && user.following_count > 20 * Math.max(1, user.followers)) {
-        add(1, `sleduje ${user.following_count}, jeho ${user.followers}`);
-      }
-    }
-    if (score < 2) return null;
-    // Generovaný handle je najsilnejší signál → červený odznak.
-    reasons.severe = /\d{6,}$/.test(handle);
-    return reasons;
   }
 
   function makeBadge(reasons, verbose) {

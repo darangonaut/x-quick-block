@@ -12,7 +12,7 @@
     },
     {
       "matches": ["https://x.com/*", "https://twitter.com/*", "https://mobile.x.com/*"],
-      "js": ["content.js"],
+      "js": ["lib.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_idle"
     }

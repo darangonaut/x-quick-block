@@ -163,14 +163,19 @@
   }
 
   // Po akcii bez potvrdenia: otvorí menu znova a pozrie, či už ponúka opačnú položku.
-  async function actionTookEffect(caret, action) {
-    if (!caret?.isConnected) return false;
+  // Menu aj opačnú položku overuje voči handle — recyklovaný DOM by inak mohol ukázať menu
+  // iného (už zablokovaného) účtu a falošne nahlásiť úspech. Vráti 'yes' | 'no' | 'unknown'.
+  async function actionTookEffect(caret, action, handle) {
+    if (!caret?.isConnected) return 'unknown';
     await sleep(300);
+    if (!verifyTarget(handle, caret)) return 'unknown';
     caret.click();
     const opposite = await waitFor(() => findMenuItem(action === 'block' ? 'unblock' : 'block'), 1500);
+    const owned = opposite && verifyTarget(handle, caret, opposite.textContent);
     closeMenus();
     await sleep(100);
-    return Boolean(opposite);
+    if (!opposite) return 'no';
+    return owned ? 'yes' : 'unknown';
   }
 
   function closeMenus() {
@@ -219,17 +224,23 @@
         throw FOLLOWING;
       }
       item.click();
-      const confirm = await waitFor(() => findConfirm(action), 1200);
+      // Plných 2,5 s: Escape v closeMenus() by inak mohol zrušiť pomaly sa otvárajúci dialóg.
+      const confirm = await waitFor(() => findConfirm(action));
       if (!confirm) {
         // Nový frontend X môže blokovať hneď, bez potvrdenia. Overíme to v menu.
         const snapshot = dialogSnapshot(action);
         closeMenus();
-        if (await actionTookEffect(caret, action)) return;
+        const effect = await actionTookEffect(caret, action, handle);
+        if (effect === 'yes') return;
+        if (effect === 'unknown') throw new Error(`Neviem overiť, či sa akcia na @${handle} prejavila (stránka sa medzitým zmenila).`);
         throw new NoConfirm(action, snapshot);
       }
       // Overenie tesne pred potvrdením — handle čítame znova z menu tweetu aj z textu dialógu.
-      const dialog = confirm.closest(DIALOG_SEL);
-      if (!verifyTarget(handle, caret, item.isConnected ? item.textContent : '', dialog?.textContent)) {
+      // Tlačidlo nájdené len v #layers nemá dialógového predka — vtedy berieme jeho vrstvu
+      // a k tomu text aj aria-label samotného tlačidla.
+      const dialog = confirm.closest(DIALOG_SEL) || confirm.closest('#layers > *');
+      if (!verifyTarget(handle, caret, item.isConnected ? item.textContent : '', dialog?.textContent,
+        confirm.textContent, confirm.getAttribute('aria-label'))) {
         closeMenus();
         throw mismatch(handle);
       }

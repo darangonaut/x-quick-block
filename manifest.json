@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Quick Block",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Blokovanie účtov na X/Twitteri jedným klikom alebo klávesou B, s možnosťou vrátenia a označením podozrivých účtov.",
   "content_scripts": [
     {

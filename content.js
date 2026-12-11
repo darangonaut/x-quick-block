@@ -266,6 +266,7 @@
     el.className = 'xqb-sus' + (reasons.severe ? ' xqb-sus-severe' : '') + (verbose ? ' xqb-sus-profile' : '');
     el.textContent = verbose ? `⚠ ${reasons.join(' · ')}` : '⚠';
     el.title = 'Podozrivý účet: ' + reasons.join(', ');
+    if (!verbose) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', el.title); }
     return el;
   }
 
@@ -353,6 +354,8 @@
     if (!toastWrap || !toastWrap.isConnected) {
       toastWrap = document.createElement('div');
       toastWrap.className = 'xqb-toast-wrap';
+      toastWrap.setAttribute('role', 'status');
+      toastWrap.setAttribute('aria-live', 'polite');
       document.body.appendChild(toastWrap);
     }
     const el = document.createElement('div');
@@ -389,7 +392,14 @@
   function decorate(tweet) {
     if (tweet.dataset.xqb === 'me') return;
     // X môže časť tweetu prerenderovať a naše tlačidlo zahodiť → vtedy ho pridáme znova.
-    if (tweet.dataset.xqb && own(tweet, '.xqb-btn').length) return;
+    if (tweet.dataset.xqb && own(tweet, '.xqb-btn').length) {
+      // Pri prvom skene ešte nemusí byť v navigácii odkaz na môj profil → vlastný tweet dostal tlačidlo.
+      if (getHandle(tweet)?.toLowerCase() === myHandle()) {
+        own(tweet, '.xqb-btn, .xqb-sus').forEach((el) => el.remove());
+        tweet.dataset.xqb = 'me';
+      }
+      return;
+    }
     const caret = findCaret(tweet);
     const handle = getHandle(tweet);
     if (!caret || !handle) return; // ešte sa nedorenderoval, skúsime pri ďalšej mutácii

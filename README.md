@@ -9,7 +9,7 @@ Chrome doplnok na rýchlejšie blokovanie účtov na X (Twitter).
 - **Späť:** po zablokovaní sa na pár sekúnd zobrazí hláška s možnosťou odblokovať.
 - **Ochrana pred omylom:** pri účte, ktorý sleduješ, si doplnok najprv vypýta potvrdenie.
 - **Označenie podozrivých účtov:**
-  - Oranžový odznak ⚠ znamená niekoľko podozrivých znakov naraz: chýba profilová fotka, účet je mladý, má málo followerov alebo extrémne veľa postov denne či nepomer sledovaných k followerom.
+  - Oranžový odznak ⚠ znamená jeden silný alebo niekoľko slabších podozrivých znakov: chýba profilová fotka, účet je mladý, má málo followerov, extrémne veľa postov denne alebo nepomer sledovaných k followerom. Účty, ktoré sleduješ, odznak nedostanú.
   - Červený odznak ⚠ dostanú účty s handlom končiacim 6+ číslicami (`Meno12345678`), ktorý X generuje automaticky.
   - Po prejdení myšou sa ukážu dôvody. Na profile sú vypísané pod menom.
 
@@ -22,7 +22,7 @@ Chrome doplnok na rýchlejšie blokovanie účtov na X (Twitter).
 
 ## Ako to funguje
 
-Doplnok nevolá žiadne API X a nepotrebuje žiadne oprávnenia. Blokovanie prejde rovnaký postup ako pri klikaní rukou (menu → Zablokovať → potvrdiť) s dočasne skrytým menu, takže platia bežné limity X. Údaje o účte (vek, followeri, počet postov) číta `page.js` z dát, s ktorými pracuje stránka X, a nikam ich neposiela.
+Doplnok nevolá žiadne API X a okrem prístupu na stránky x.com / twitter.com nepotrebuje žiadne oprávnenia. Blokovanie prejde rovnaký postup ako pri klikaní rukou (menu → Zablokovať → potvrdiť) s dočasne skrytým menu, takže platia bežné limity X. Údaje o účte (vek, followeri, počet postov) číta `page.js` z dát, s ktorými pracuje stránka X, a nikam ich neposiela.
 
 Keď X zmení štruktúru stránky, môže sa niečo pokaziť. Ak sa tak stane, založ issue.
 

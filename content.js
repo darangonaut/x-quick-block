@@ -12,8 +12,8 @@
   // Lookahead namiesto \b — v JS regexe je „ť“ ne-slovný znak, takže \b za ním nesedí.
   const END = '(?=\\s|$)';
   const TEXT_RE = {
-    block: new RegExp(`^(block|zablokovať|zablokovat|blockieren|bloquear|bloquer|blocca|zablokuj)${END}`, 'i'),
-    unblock: new RegExp(`^(unblock|odblokovať|odblokovat|blockierung aufheben|desbloquear|débloquer|sblocca|odblokuj)${END}`, 'i'),
+    block: new RegExp(`^(block|zablokovať|zablokovat|blokovať|blokovat|blockieren|bloquear|bloquer|blocca|zablokuj|blokuj)${END}`, 'i'),
+    unblock: new RegExp(`^(unblock|odblokovať|odblokovat|zrušiť blokovanie|zrušit blokování|blockierung aufheben|desbloquear|débloquer|sblocca|odblokuj)${END}`, 'i'),
     unfollow: new RegExp(`^(unfollow|prestať sledovať|přestat sledovat|zrušit sledování|nicht mehr folgen|entfolgen|dejar de seguir|ne plus suivre|smetti di seguire|przestań obserwować)${END}`, 'i'),
   };
   const FOLLOWING = Symbol('following');

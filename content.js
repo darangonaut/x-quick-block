@@ -469,6 +469,13 @@
   }
 
   function decorate(tweet) {
+    // X recykluje uzly timeline: ten istý article môže ukazovať tweet iného autora. Staré tlačidlo
+    // by blokovalo pôvodného autora (cez jeho iný tweet na stránke) a odznak by patril jemu.
+    const current = getHandle(tweet);
+    if (tweet.dataset.xqb && current && !sameHandle(current, tweet.dataset.xqbFor)) {
+      own(tweet, '.xqb-btn, .xqb-sus').forEach((el) => el.remove());
+      delete tweet.dataset.xqb;
+    }
     if (tweet.dataset.xqb === 'me') return;
     // X môže časť tweetu prerenderovať a naše tlačidlo zahodiť → vtedy ho pridáme znova.
     if (tweet.dataset.xqb && own(tweet, '.xqb-btn').length) {
@@ -480,14 +487,20 @@
       return;
     }
     const caret = findCaret(tweet);
-    const handle = getHandle(tweet);
+    const handle = current;
     if (!caret || !handle) return; // ešte sa nedorenderoval, skúsime pri ďalšej mutácii
     own(tweet, '.xqb-sus').forEach((el) => el.remove());
 
+    tweet.dataset.xqbFor = handle;
     if (handle.toLowerCase() === myHandle()) { tweet.dataset.xqb = 'me'; return; }
     tweet.dataset.xqb = '1';
 
-    const btn = makeButton(() => block(handle, tweetCaretFinder(tweet, handle)));
+    // Autora čítame až pri kliknutí: recyklácia mohla prísť po poslednom skene.
+    const btn = makeButton(() => {
+      const h = getHandle(tweet);
+      if (!sameHandle(h, handle)) return toast(`Tweet sa medzitým zmenil (@${handle} → @${h || '?'}), nič som neurobil.`, { kind: 'error' });
+      return block(h, tweetCaretFinder(tweet, h));
+    });
     btn.title = `Zablokovať @${handle} (B)`;
     btn.setAttribute('aria-label', `Zablokovať @${handle}`);
     caret.insertAdjacentElement('beforebegin', btn);

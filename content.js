@@ -492,6 +492,8 @@
     own(tweet, '.xqb-sus').forEach((el) => el.remove());
 
     tweet.dataset.xqbFor = handle;
+    // Recyklovaný uzol si nesie stmavenie predchádzajúceho (zablokovaného) autora.
+    (tweet.closest('[data-testid="cellInnerDiv"]') || tweet).classList.toggle('xqb-blocked', blocked.has(handle.toLowerCase()));
     if (handle.toLowerCase() === myHandle()) { tweet.dataset.xqb = 'me'; return; }
     tweet.dataset.xqb = '1';
 
@@ -509,10 +511,6 @@
     const avatar = tweet.querySelector('[data-testid="Tweet-User-Avatar"] img') || own(tweet, 'img[src*="profile_images"]')[0];
     const reasons = assess(handle, user, avatar?.src);
     if (reasons) btn.insertAdjacentElement('beforebegin', makeBadge(reasons, false));
-
-    if (blocked.has(handle.toLowerCase())) {
-      (tweet.closest('[data-testid="cellInnerDiv"]') || tweet).classList.add('xqb-blocked');
-    }
   }
 
   function scan(root = document) {
